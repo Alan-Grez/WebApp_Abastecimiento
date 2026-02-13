@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import ReactFlow, { Background, Controls, MiniMap, useEdgesState, useNodesState } from 'reactflow';
+import ReactFlow, { Background, Controls, MiniMap, useEdgesState, useNodesState, Node } from 'reactflow';
 import 'reactflow/dist/style.css';
 import { MapCanvas } from './components/MapCanvas';
 import { ErrorConsole } from './components/ErrorConsole';
@@ -8,6 +8,8 @@ import { catalogGroupedByOrder, buildNodeFromCatalog, CatalogGroupId, iconForVar
 import { ArmadaProject, VehicleSpec } from './types';
 import { validateProject } from './lib/validation';
 import { subscribeToErrors, trackError, TrackedError } from './lib/errorTracking';
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 
 const paletteOrder: CatalogGroupId[] = ['fuentes_de_agua', 'mangueras', 'pitones', 'accesorios'];
 const orderedCatalog = catalogGroupedByOrder(paletteOrder);
@@ -58,6 +60,14 @@ function latLngToXY(center: [number, number], lat: number, lng: number) {
   return { x: dx + 400, y: dy + 300 };
 }
 
+function xyToLatLng(center: [number, number], x: number, y: number) {
+  const dx = x - 400;
+  const dy = y - 300;
+  const lng = dx / 100000 + center[0];
+  const lat = dy / -100000 + center[1];
+  return { lat, lng };
+}
+
 function App() {
   const [project, setProject] = useState<ArmadaProject>(initialProject);
   const [validation, setValidation] = useState(() => validateProject(initialProject));
@@ -73,7 +83,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    fetch('http://localhost:4000/api/vehicles')
+    fetch(`${API_URL}/api/vehicles`)
       .then((r) => r.json())
       .then((data) => {
         setVehicles(data);
@@ -137,9 +147,20 @@ function App() {
 
   const nodeTypes = useMemo(() => ({ iconNode: IconNode }), []);
 
+  const onNodeDragStop = (_event: React.MouseEvent, node: Node) => {
+    const { lat, lng } = xyToLatLng(mapCenter, node.position.x, node.position.y);
+    setProject((prev) => ({
+      ...prev,
+      updatedAt: new Date().toISOString(),
+      nodes: prev.nodes.map((n) =>
+        n.id === node.id ? { ...n, position: { lat, lng } } : n
+      ),
+    }));
+  };
+
   const saveProject = async () => {
     try {
-      const response = await fetch('http://localhost:4000/api/plans', {
+      const response = await fetch(`${API_URL}/api/plans`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(project),
@@ -248,6 +269,7 @@ function App() {
             edges={edges}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
+            onNodeDragStop={onNodeDragStop}
             nodeTypes={nodeTypes}
             fitView
           >
