@@ -59,20 +59,31 @@ export function validateProject(project: ArmadaProject, vehicle?: VehicleSpec): 
     pressureAtNode.set(sourceNode.id, sourcePressure);
   }
 
-  const visited = new Set<string>();
-  function dfs(nodeId: string) {
-    if (visited.has(nodeId)) return;
-    visited.add(nodeId);
+  const queue: string[] = [];
+  if (sourceNode) {
+    queue.push(sourceNode.id);
+  }
+
+  // BFS to propagate pressure
+  while (queue.length > 0) {
+    const nodeId = queue.shift()!;
     const outgoing = edgesBySource[nodeId] || [];
+
     for (const edge of outgoing) {
       const currentPressure = pressureAtNode.get(nodeId) ?? 0;
       const drop = (edge.lengthMeters / 100) * hoseLossPer100m(edge.diameterMm, edge.targetFlowLpm);
       const targetPressure = Math.max(currentPressure - drop, 0);
-      pressureAtNode.set(edge.to, targetPressure);
-      dfs(edge.to);
+
+      const existingPressure = pressureAtNode.get(edge.to) ?? -1;
+
+      // Update if we found a path with higher pressure (or first time visiting)
+      if (targetPressure > existingPressure) {
+        pressureAtNode.set(edge.to, targetPressure);
+        // Add to queue to propagate this new higher pressure to downstream nodes
+        queue.push(edge.to);
+      }
     }
   }
-  if (sourceNode) dfs(sourceNode.id);
 
   project.nodes
     .filter((n) => n.type === 'nozzle')
